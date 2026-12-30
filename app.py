@@ -8,7 +8,7 @@ That is the point: you will add both, lesson by lesson, in Units 2 and 3.
 import sqlite3
 
 from flask import Flask, g, jsonify, request
-
+from werkzeug.security import generate_password_hash
 DATABASE = "recipes.db"
 
 app = Flask(__name__)
@@ -128,5 +128,34 @@ def delete_recipe(recipe_id):
     return "", 204
 
 
+@app.post("/register")
+def register():
+    data = request.get_json(silent=True)
+    if not data or not data.get("email") or not data.get("password"):
+        return jsonify({"error": "email and password are required"}), 400
+
+    db = get_db()
+    password_hash = generate_password_hash(
+        data["password"],
+        method="pbkdf2:sha256",
+    )
+
+    try:
+        cur = db.execute(
+            "INSERT INTO users (email, password_hash) VALUES (?, ?)",
+            (data["email"], password_hash),
+        )
+        db.commit()
+    except sqlite3.IntegrityError as e:
+        print("IntegrityError in /register:", e)
+        return jsonify({"error": "a user with that email already exists"}), 409
+
+    # We do NOT return password or password_hash
+    user = db.execute(
+        "SELECT id, email FROM users WHERE id = ?", (cur.lastrowid,)
+    ).fetchone()
+    return jsonify({"id": user["id"], "email": user["email"]}), 201
+
+
 if __name__ == "__main__":
-    app.run(debug=True)
+    app.run(debug=True, port=5001)
